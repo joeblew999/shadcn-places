@@ -23,9 +23,9 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@orpc/client": "2.0.0-beta.35",
-    "@orpc/contract": "2.0.0-beta.35",
-    "@orpc/tanstack-query": "2.0.0-beta.35",
+    "@orpc/client": "2.0.0-beta.39",
+    "@orpc/contract": "2.0.0-beta.39",
+    "@orpc/tanstack-query": "2.0.0-beta.39",
     "@tanstack/react-query": "^5.102.8",
     "cn": "^0.2.6",
     "radix-ui": "^1.6.7",

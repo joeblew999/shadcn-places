@@ -111,6 +111,28 @@ export function parseAlternateName(
 }
 
 /**
+ * Where a city hangs, translated out of GeoNames' coding system into ours.
+ *
+ * GeoNames says `AU.02`; our subdivisions are keyed `AU-NSW`. Without the index
+ * this produced `subdivision:AU-02`, which does not exist — 46,531 of 69,700
+ * cities pointed at a subdivision that was not there, and selecting a state in
+ * the picker returned nothing for two thirds of the world.
+ *
+ * An unmatched code parents the city to its **country** rather than to an
+ * invented subdivision. "We do not know which state" is true; a dangling
+ * reference is not, and it is what made the failure invisible.
+ */
+function parentOf(country: string, admin1: string, index?: Record<string, string>): string {
+  if (!admin1) return `country:${country}`
+  const mapped = index?.[`${country}.${admin1}`]
+  if (mapped) return mapped
+  // No index supplied at all: keep the old shape so a caller that has not been
+  // updated still produces what it used to, rather than silently reparenting
+  // every city in the world to its country.
+  return index ? `country:${country}` : `subdivision:${country}-${admin1}`
+}
+
+/**
  * One row of `cities5000.txt` into a place.
  *
  * The romanised ASCII form is recorded as a name in its own right rather than
@@ -119,13 +141,12 @@ export function parseAlternateName(
  * unreadable one for a Thai reader, and only a recorded `kind` can tell them
  * apart later.
  */
-export function parseCityRow(line: string): RawPlace | null {
+export function parseCityRow(line: string, admin1?: Record<string, string>): RawPlace | null {
   const id = column(line, 0)
   const name = column(line, 1)
   if (!id || !name) return null
   const ascii = column(line, 2)
   const country = column(line, 8)
-  const admin1 = column(line, 10)
   const names: RawName[] = []
   if (ascii && ascii !== name) {
     names.push({ locale: "und", value: ascii, source: "geonames", kind: "romanised" })
@@ -135,7 +156,7 @@ export function parseCityRow(line: string): RawPlace | null {
     type: "city",
     pivot: ascii || name,
     country,
-    parent: admin1 ? `subdivision:${country}-${admin1}` : `country:${country}`,
+    parent: parentOf(country, column(line, 10), admin1),
     lat: Number(column(line, 4)) || undefined,
     lon: Number(column(line, 5)) || undefined,
     population: Number(column(line, 14)) || undefined,

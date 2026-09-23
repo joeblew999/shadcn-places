@@ -22,7 +22,7 @@
  *
  * Downloads are cached in the system temp directory, not the tree: they are up to
  * 44MB, they are somebody else's data, and nothing we ship depends on them being
- * present. See docs/2026-09-09-why-these-sources.md for what the
+ * present. See .plans/done/2026-09-09-why-these-sources.md for what the
  * numbers meant when they were first taken.
  */
 

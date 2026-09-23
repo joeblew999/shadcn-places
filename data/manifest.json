@@ -1,6 +1,6 @@
 {
-  "at": "2026-09-10T10:01:17.027Z",
-  "sha": "09d6943",
+  "at": "2026-09-10T10:41:54.352Z",
+  "sha": "7747a9f",
   "url": "https://shadcn-places.gedw99.workers.dev/data/",
   "licence": "ODbL-1.0",
   "notice": "Place data from GeoNames (CC BY 4.0), dr5hn/countries-states-cities-database (ODbL-1.0), OpenStreetMap contributors (ODbL-1.0), Wikidata (CC0) and Unicode CLDR. Redistributing this database triggers ODbL share-alike. See LICENSE-DATA.",
@@ -17,8 +17,8 @@
     },
     {
       "name": "cities.ndjson.gz",
-      "bytes": 11306982,
-      "sha256": "435ca1a8010fbb24fe43bb9336fc4d10d03be78eea0d457c9eb1a437f2c9406c"
+      "bytes": 11317820,
+      "sha256": "e31dbd498e031e3a49f4ac5239da5830149f3900c5bd25c29bf5a13804acda8c"
     },
     {
       "name": "history.ndjson.gz",

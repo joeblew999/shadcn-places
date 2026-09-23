@@ -1007,7 +1007,7 @@ service without learning a second toolchain.
   together are the reason a plan can say "prove it" and mean something. The
   service needs its own: no unfiltered city query, every name carries a `kind`,
   the licence files exist.
-- **`docs/` with an index**, because the next agent reads it first.
+- **`.plans/` with an index**, because the next agent reads it first.
 - **`AGENTS.md`**, short, and its own.
 
 **What must not be shared: source.** No shared `node_modules`, no shared lockfile,
@@ -1028,7 +1028,7 @@ shipped, which made this document say the opposite of the truth.
 
 - [x] **1 · The sibling checkout, its licences, and the Worker skeleton.**
       `../shadcn-places`, beside `../remy-sport-biz`: oRPC contract, D1 schema,
-      `wrangler.toml`, its own `AGENTS.md`, `docs/` and `tests/repo/`, plus
+      `wrangler.toml`, its own `AGENTS.md`, `.plans/` and `tests/repo/`, plus
       `LICENSE` (MIT, code) and `LICENSE-DATA` (ODbL-1.0, data) as two separate
       statements, the GeoNames credit, the not-affiliated-with-shadcn/ui line, and
       the API-versus-database licence answer above the fold. Local git only —

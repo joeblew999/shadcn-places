@@ -1,6 +1,6 @@
 # Closing the open list
 
-Four items had been sitting under **Still open** in `docs/README.md`. All four are
+Four items had been sitting under **Still open** in `.plans/README.md`. All four are
 done. Each one found something on the way, and three of the four findings are
 worse than the item that found them.
 

@@ -11,7 +11,7 @@
  * interface are the same query is luck, and it is worth not squandering.
  */
 
-import { sqliteTable, text, integer, real, index, primaryKey } from "drizzle-orm/sqlite-core"
+import { sqliteTable, text, integer, real, index, primaryKey, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 
 /**
  * A place, of any tier. One table rather than three.
@@ -35,8 +35,31 @@ export const place = sqliteTable(
      * `name_en` is deliberate: it is a fallback, not English.
      */
     pivot: text("pivot").notNull(),
-    /** `country:BR` for a subdivision, `subdivision:BR-SP` for a city. Null only for countries. */
-    parentId: text("parent_id"),
+    /**
+     * `country:BR` for a subdivision, `subdivision:BR-SP` for a city. Null only
+     * for countries — and otherwise a place that **exists**, which is what the
+     * foreign key is here to insist on.
+     *
+     * It was a bare column for months, and this is what that cost. GeoNames codes
+     * subdivisions FIPS-style (`AU.02`) where ours are ISO (`AU-NSW`), so the ETL
+     * emitted `subdivision:AU-02` — a row that is not there. D1 accepted all
+     * **46,531** of them, every count stayed plausible, every test passed, and the
+     * only symptom was a picker that said "no cities in this country" for two
+     * thirds of the world. The Product Owner found it by clicking on Australia.
+     *
+     * `name.place_id` had this constraint from the first commit, so the reason the
+     * cheap half of the graph was protected and the load-bearing half was not is
+     * simply that I wrote one and forgot the other. A dangling parent is not a
+     * data-quality nuance to be reported in a coverage percentage; it is a broken
+     * reference, and the database is the only thing that can refuse it at the
+     * moment it is written rather than the day somebody notices.
+     *
+     * Self-referential, so the load must insert countries before subdivisions
+     * before cities. `scripts/places/load.ts` already does — SQLite checks
+     * immediate constraints at the end of each statement, so a batch spanning two
+     * tiers is fine as long as the tiers themselves are ordered.
+     */
+    parentId: text("parent_id").references((): AnySQLiteColumn => place.id),
     /** ISO-3166-1 alpha-2, denormalised onto cities so the cascade can skip a join. */
     countryCode: text("country_code"),
     lat: real("lat"),

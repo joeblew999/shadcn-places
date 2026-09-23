@@ -33,6 +33,14 @@ database_name = "places"
 # wrong id fails at deploy time with a confusing error instead of at setup time
 # with an obvious one.
 database_id = "da9ec12f-c128-45c9-9fbd-cf3a534f85ca"
+# Where `wrangler d1 migrations apply places` looks, and where drizzle-kit writes.
+#
+# Absent until now, so `migrations/` was three files nobody ran: the schema
+# reached D1 by somebody pasting a CREATE TABLE, and remote D1 had no
+# `d1_migrations` table at all. That is fine right up until a migration matters —
+# and the first one that did was the foreign key on `place.parent_id`, without
+# which 46,531 cities pointed at subdivisions that do not exist.
+migrations_dir = "migrations"
 
 # The names refresh, weekly.
 #

@@ -87,9 +87,9 @@ it affects.
 
 ## Documentation
 
-**[How the ETL works](docs/how-the-etl-works.md)** is the one-page mechanism, with
+**[How the ETL works](.plans/how-the-etl-works.md)** is the one-page mechanism, with
 a real place traced from download to published row. Everything about why each
-source was chosen and what has gone wrong lives in **[docs/](docs/README.md)**.
+source was chosen and what has gone wrong lives in **[.plans/](.plans/README.md)**.
 
 ## Development
 

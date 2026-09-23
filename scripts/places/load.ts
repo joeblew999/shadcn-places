@@ -43,30 +43,64 @@ const n = (v: number | null | undefined) => (v === undefined || v === null || Nu
 const s = (v: string | null | undefined) => (v === undefined || v === null || v === "" ? "NULL" : q(v))
 
 /**
- * What the last publish held, keyed by place, as a comparable string per name.
+ * What the last publish held for each place: its attributes, and its names.
  *
  * The basis for a delta. `data/` is what we last vouched for and what the diff
  * already compares against, so reusing it costs nothing and cannot drift from the
  * thing being compared.
+ *
+ * Two keys rather than one because they gate different writes. A changed name
+ * means "delete this place's names and write them again"; a changed attribute
+ * means "update the place row". Most syncs move one and not the other, and
+ * conflating them would rewrite a million name rows to correct a parent.
  */
-function publishedNames(tier: string): Map<string, string> | null {
+function published(tier: string): Map<string, { place: string; names: string }> | null {
   // Through `baseline()`: the database moved to R2 and only its manifest is
   // committed, so "the last publish" is a checksum-verified download that is
   // cached after the first fetch rather than a file that is always there.
   const bytes = baseline(`${tier}.ndjson.gz`)
   if (!bytes) return null
-  const out = new Map<string, string>()
+  const out = new Map<string, { place: string; names: string }>()
   for (const line of gunzipSync(bytes).toString("utf8").trimEnd().split("\n")) {
     if (!line) continue
     const p = JSON.parse(line) as MergedPlace
-    // Order-independent so a reshuffle is not mistaken for a change.
-    out.set(
-      p.id,
-      p.names.map((n) => `${n.locale}\u0001${n.value}\u0001${n.kind}\u0001${n.source}`).sort().join("\u0002"),
-    )
+    out.set(p.id, { place: placeKey(p), names: nameKey(p) })
   }
   return out
 }
+
+/** Every name of a place as one string. Order-independent, so a reshuffle is not a change. */
+const nameKey = (p: MergedPlace) =>
+  p.names.map((n) => `${n.locale}\u0001${n.value}\u0001${n.kind}\u0001${n.source}`).sort().join("\u0002")
+
+/**
+ * Everything about a place that is *not* a name.
+ *
+ * This did not exist, and its absence is the most expensive defect this
+ * repository has recorded. The delta compared names, found them identical,
+ * declared the place "unchanged" and skipped it — while what had actually changed
+ * was its `parent_id`. And it never got that far: delta mode discarded every
+ * `place` row before writing (`placeRows.length = 0`), so the `place` table stayed
+ * frozen at whatever the last *full* load left behind, however many syncs ran
+ * afterwards.
+ *
+ * The visible cost was 46,531 cities hanging off subdivisions that do not exist,
+ * a picker answering "no cities in this country" for two thirds of the world, and
+ * a fix that was verified locally, deployed, reported as deployed, and could not
+ * possibly have taken effect. Repairing the *data* was a fifteen-line index.
+ * Repairing **not noticing** is this function and the foreign key on
+ * `place.parent_id`, and it is the second that matters — the data will be wrong
+ * again, and next time the database will refuse it.
+ *
+ * Spelled out column by column rather than `JSON.stringify(p)`, which would also
+ * hash `names` and mark every place changed whenever any name moved, turning
+ * every delta back into a full load. A column added to the schema must be added
+ * here too, or this bug returns exactly as it was.
+ */
+const placeKey = (p: MergedPlace) =>
+  [p.type, p.pivot, p.parent ?? "", p.country ?? "", p.lat ?? "", p.lon ?? "", p.population ?? "", p.wikidata ?? ""].join(
+    "\u0001",
+  )
 
 export async function load(argv: string[]): Promise<void> {
   const tiers = argv.filter((a) => !a.startsWith("--"))
@@ -96,8 +130,12 @@ export async function load(argv: string[]): Promise<void> {
    */
   // Idempotent: re-running a load must replace rather than accumulate, or a
   // refresh doubles the table and every count silently becomes wrong.
-  // A delta leaves `place` alone — places change far less often than names, and
-  // deleting them would cascade into every name row we are trying not to touch.
+  //
+  // A delta cannot DELETE from `place` — that would cascade into every name row
+  // it is trying not to touch — so it upserts instead. It used to skip the table
+  // altogether, which is not the same thing at all: `parent_id` is a place column,
+  // the cascade rides on it, and no sync could change it. See `placeKey` above.
+  //
   // `coverage` is always rebuilt: it is derived, small, and wrong if stale.
   out.write(delta ? "DELETE FROM coverage;\n\n" : "DELETE FROM coverage;\nDELETE FROM name;\nDELETE FROM place;\n\n")
 
@@ -105,11 +143,27 @@ export async function load(argv: string[]): Promise<void> {
   let names = 0
   let changed = 0
   let unchanged = 0
-  const flush = (table: string, columns: string, rows: string[]) => {
+  let placesChanged = 0
+  const flush = (table: string, columns: string, rows: string[], suffix = "") => {
     if (!rows.length) return
-    out.write(`INSERT INTO ${table} (${columns}) VALUES\n${rows.join(",\n")};\n`)
+    out.write(`INSERT INTO ${table} (${columns}) VALUES\n${rows.join(",\n")}${suffix};\n`)
     rows.length = 0
   }
+
+  /**
+   * A delta rewrites the place row rather than inserting it.
+   *
+   * The row is already there — a delta never deletes from `place` — so a bare
+   * INSERT would fail on the primary key. Every column is listed: an omission here
+   * is a column that silently cannot be corrected by a sync, which is precisely
+   * the failure this whole change exists to repair.
+   */
+  const PLACE_COLUMNS = "id,type,pivot,parent_id,country_code,lat,lon,population,wikidata_id"
+  const PLACE_UPSERT = delta
+    ? `\nON CONFLICT(id) DO UPDATE SET type=excluded.type,pivot=excluded.pivot,parent_id=excluded.parent_id,` +
+      `country_code=excluded.country_code,lat=excluded.lat,lon=excluded.lon,population=excluded.population,` +
+      `wikidata_id=excluded.wikidata_id`
+    : ""
 
   /**
    * Every place before any name. Two passes, not one interleaved.
@@ -134,8 +188,23 @@ export async function load(argv: string[]): Promise<void> {
    */
   const script = new Map<string, { n: number; latin: number }>()
 
+  /**
+   * The last publish, per tier, read once and used by both passes.
+   *
+   * Held rather than re-read because the name pass needs the same map and
+   * gunzipping plus parsing 1.2 million records twice is a minute of nothing.
+   */
+  const baselines = new Map<string, Map<string, { place: string; names: string }> | null>()
+  /** Which ids the sources still carry, so a delta can spot what has gone. */
+  const present = new Set<string>()
+
   const placeRows: string[] = []
   for (const tier of wanted) {
+    const before = delta ? published(tier) : null
+    baselines.set(tier, before)
+    if (delta && !before) {
+      console.log(`  ${tier}: nothing published to compare against — writing in full`)
+    }
     for await (const p of records<MergedPlace>(join(OUT, `${tier}.merged.ndjson`))) {
       places++
       for (const nm of p.names) {
@@ -147,16 +216,18 @@ export async function load(argv: string[]): Promise<void> {
         if (isLatinScript(nm.value)) seen.latin++
         script.set(nm.locale, seen)
       }
+      if (delta) present.add(p.id)
+      // Unchanged attributes: nothing to write. Names are compared separately in
+      // the pass below, because a place whose name moved still has the same row.
+      if (before && before.get(p.id)?.place === placeKey(p)) continue
+      if (before) placesChanged++
       placeRows.push(
         `(${q(p.id)},${q(p.type)},${q(p.pivot)},${s(p.parent)},${s(p.country)},${n(p.lat)},${n(p.lon)},${n(p.population)},${s(p.wikidata)})`,
       )
-      if (delta) { placeRows.length = 0; continue }
-      if (placeRows.length >= BATCH) {
-        flush("place", "id,type,pivot,parent_id,country_code,lat,lon,population,wikidata_id", placeRows)
-      }
+      if (placeRows.length >= BATCH) flush("place", PLACE_COLUMNS, placeRows, PLACE_UPSERT)
     }
   }
-  flush("place", "id,type,pivot,parent_id,country_code,lat,lon,population,wikidata_id", placeRows)
+  flush("place", PLACE_COLUMNS, placeRows, PLACE_UPSERT)
 
   const nameRows: string[] = []
   for (const tier of wanted) {
@@ -171,17 +242,10 @@ export async function load(argv: string[]): Promise<void> {
      * DELETEs are per place rather than table-wide, which is what makes this a
      * delta rather than a smaller full load.
      */
-    const before = delta ? publishedNames(tier) : null
-    if (delta && !before) {
-      console.log(`  ${tier}: nothing published to compare against — writing in full`)
-    }
+    const before = baselines.get(tier) ?? null
     for await (const p of records<MergedPlace>(join(OUT, `${tier}.merged.ndjson`))) {
       if (before) {
-        const now = p.names
-          .map((n) => `${n.locale}\u0001${n.value}\u0001${n.kind}\u0001${n.source}`)
-          .sort()
-          .join("\u0002")
-        if (before.get(p.id) === now) { unchanged++; continue }
+        if (before.get(p.id)?.names === nameKey(p)) { unchanged++; continue }
         changed++
         out.write(`DELETE FROM name WHERE place_id = ${q(p.id)};\n`)
       }
@@ -193,6 +257,31 @@ export async function load(argv: string[]): Promise<void> {
     }
   }
   flush("name", "place_id,locale,value,source,kind", nameRows)
+
+  /**
+   * Places the sources no longer carry.
+   *
+   * A full load gets this free — it empties both tables first. A delta does not,
+   * and without this a place that disappeared upstream would linger in D1 for
+   * ever, still served, with names frozen at whatever it had on the day it went.
+   *
+   * Reverse tier order — cities, then subdivisions, then countries — because
+   * `place.parent_id` is now a real foreign key and a parent cannot leave before
+   * its children. If a subdivision is dropped while its cities remain, this fails
+   * the load rather than orphaning them, and that is the intended behaviour: an
+   * inconsistent tree is a bug in the merge and it should stop here, loudly,
+   * instead of arriving in production as an empty dropdown.
+   */
+  let removed = 0
+  for (const tier of [...wanted].reverse()) {
+    const before = baselines.get(tier)
+    if (!before) continue
+    for (const id of before.keys()) {
+      if (present.has(id)) continue
+      removed++
+      out.write(`DELETE FROM name WHERE place_id = ${q(id)};\nDELETE FROM place WHERE id = ${q(id)};\n`)
+    }
+  }
 
   /**
    * Coverage, computed here rather than per request.
@@ -243,7 +332,12 @@ SELECT n.locale, p.type, COUNT(*),
   await new Promise<void>((resolve) => out.end(resolve))
 
   if (delta) {
-    console.log(`  delta: ${changed.toLocaleString()} places changed, ${unchanged.toLocaleString()} untouched`)
+    // Places and names counted separately, because they move independently and
+    // reporting only one of them is how a frozen `place` table went unnoticed.
+    console.log(
+      `  delta: ${placesChanged.toLocaleString()} place rows updated, ${removed.toLocaleString()} removed`,
+    )
+    console.log(`  delta: ${changed.toLocaleString()} places renamed, ${unchanged.toLocaleString()} untouched`)
     console.log(`  ${names.toLocaleString()} name rows to write → ${path}`)
   } else {
     console.log(`  ${places.toLocaleString()} places, ${names.toLocaleString()} names → ${path}`)

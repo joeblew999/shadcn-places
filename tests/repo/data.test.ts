@@ -82,6 +82,38 @@ describe.skipIf(!have("countries") || !have("subdivisions"))("the hierarchy hold
     expect(orphans.slice(0, 10), `${orphans.length} subdivisions have no country`).toEqual([])
   })
 
+  it("every city hangs off a place that exists", async () => {
+    /**
+     * The bug this whole service is for, and it was there from the first build.
+     *
+     * Cities carry a GeoNames admin1 code — `AU.02` — and subdivisions are keyed
+     * by ISO 3166-2 — `AU-NSW`. Nothing converted between them, so a city's
+     * parent pointed at a subdivision that did not exist: **46,531 of 69,700,
+     * 67%.** Picking a state returned no cities, for India, Germany, China,
+     * Russia, Australia and most of the rest.
+     *
+     * It stayed invisible because the demo left the state on "any", and because
+     * the countries that did work — Brazil, Thailand — are the ones where
+     * GeoNames happens to use ISO codes. Every check passed the whole time: the
+     * ids were well-formed, the types were right, and they pointed at nothing.
+     *
+     * A parent of `country:XX` is a legitimate answer meaning "no subdivision
+     * known". A parent naming a subdivision that is not there is not.
+     */
+    const subdivisions = new Set((await load("subdivisions")).map((p) => p.id))
+    const countries = new Set((await load("countries")).map((p) => p.id))
+    const dangling: string[] = []
+    for (const p of await load("cities")) {
+      if (!p.parent) continue
+      if (p.parent.startsWith("country:") ? countries.has(p.parent) : subdivisions.has(p.parent)) continue
+      dangling.push(`${p.id} → ${p.parent}`)
+    }
+    expect(
+      dangling.slice(0, 10),
+      `${dangling.length} cities name a parent that does not exist — the cascade returns nothing for them`,
+    ).toEqual([])
+  })
+
   it("no place is its own parent", async () => {
     for (const tier of ["countries", "subdivisions"]) {
       for (const p of await load(tier)) expect(p.parent).not.toBe(p.id)
@@ -429,4 +461,75 @@ describe("what we publish is reproducible", () => {
       expect(header[3] & 0x08, `${file}.ndjson.gz embeds the source filename — use \`gzip -n\``).toBe(0)
     })
   }
+})
+
+/**
+ * The tree, checked by shape and not only by size.
+ *
+ * Counting orphans is necessary and not sufficient. When cities were joined to
+ * subdivisions by code, the orphan count went to **zero** while Paris sat in Aude,
+ * Marseille and Nice in Seine-Saint-Denis, Lyon in Vaucluse and every Bangkok
+ * city in Khon Kaen — because ISO and GeoNames both use small integers and mean
+ * different things by them. A foreign key cannot object: the row exists.
+ *
+ * So a handful of places whose region is not in dispute are named here. It is a
+ * small fixture and it is deliberately made of cities nobody has to look up.
+ */
+describe.skipIf(!have("cities") || !have("subdivisions"))("the cascade", () => {
+  /** City → the subdivision it is in, as anyone who lives there would say. */
+  const LANDMARKS: Record<string, string> = {
+    "city:2988507": "Île-de-France", // Paris
+    "city:2995469": "Provence-Alpes-Côte-d’Azur", // Marseille
+    "city:2996944": "Auvergne-Rhône-Alpes", // Lyon
+    "city:1609350": "Bangkok", // Bangkok
+    "city:1856057": "Aichi", // Nagoya
+    "city:2147714": "New South Wales", // Sydney
+    "city:2867714": "Bavaria", // Munich
+    "city:1275339": "Maharashtra", // Mumbai
+    "city:3448439": "São Paulo", // São Paulo
+    "city:5128581": "New York", // New York City
+  }
+
+  it("puts each of these cities in the region it is actually in", async () => {
+    const subdivisions = new Map((await load("subdivisions")).map((p) => [p.id, p.pivot]))
+    const cities = new Map((await load("cities")).map((p) => [p.id, p]))
+    const wrong: string[] = []
+    for (const [id, region] of Object.entries(LANDMARKS)) {
+      const city = cities.get(id)
+      if (!city) continue // the inventory is population-filtered; a missing row is not this test's business
+      const actual = city.parent ? (subdivisions.get(city.parent) ?? city.parent) : "(none)"
+      if (actual !== region) wrong.push(`${city.pivot}: expected ${region}, got ${actual}`)
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it("hangs every place on a parent that exists", async () => {
+    const ids = new Set<string>()
+    for (const tier of ["countries", "subdivisions", "cities"]) {
+      if (!have(tier)) continue
+      for (const p of await load(tier)) ids.add(p.id)
+    }
+    const dangling: string[] = []
+    for (const tier of ["subdivisions", "cities"]) {
+      if (!have(tier)) continue
+      for (const p of await load(tier)) {
+        if (p.parent && !ids.has(p.parent)) dangling.push(`${p.id} → ${p.parent}`)
+      }
+    }
+    // `place.parent_id` is a foreign key, so this is also what a load would
+    // refuse. Caught here it costs a test; caught there it costs a failed deploy
+    // halfway through writing five million rows.
+    expect(dangling.slice(0, 5), `${dangling.length} dangling parents`).toEqual([])
+  })
+
+  it("lands the great majority of cities on a subdivision rather than a country", async () => {
+    const cities = await load("cities")
+    const onSubdivision = cities.filter((p) => p.parent?.startsWith("subdivision:")).length
+    const share = onSubdivision / cities.length
+    // 98.4% at the time of writing. The remainder are codes GeoNames has and
+    // dr5hn does not, parented on their country, which is true rather than
+    // convenient. A drop here means a join has quietly stopped matching — which
+    // is how this started: 33%, and nothing said so.
+    expect(share, `${onSubdivision} of ${cities.length} on a subdivision`).toBeGreaterThan(0.95)
+  })
 })

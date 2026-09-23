@@ -134,5 +134,5 @@ could not tell what was done because I had not ticked them.
 - [world coverage](2026-09-10-03-world-coverage.md) — the only plan left with open
   steps.
 
-`docs/README.md` now opens with the count, so the question "what is done" is
+`.plans/README.md` now opens with the count, so the question "what is done" is
 answered before anything has to be read.

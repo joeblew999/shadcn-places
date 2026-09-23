@@ -16,7 +16,7 @@
  * only ever went one way.
  */
 
-import { readdirSync, statSync } from "node:fs"
+import { readdirSync, statSync, writeFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { join, resolve as resolvePath } from "node:path"
 
@@ -126,6 +126,49 @@ export async function labelsPush(argv: string[]): Promise<void> {
     pushed++
     process.stdout.write(`\r  ${i + 1}/${work.length} — ${pushed} pushed, ${skipped} already there   `)
   }
+  /**
+   * Add the keys to `labels-index.json`, or nothing can find them.
+   *
+   * `wrangler r2 object` has get, put and delete and **no list**, so `places pull`
+   * cannot discover what is in the bucket — it reads an index that the refresh
+   * Workflow maintains. Pushing files without adding them to it puts 145MB in R2
+   * that the puller will never ask for.
+   *
+   * Which is exactly what the first version did. The recovery test said so: a
+   * clean `places pull` brought back 86 files and 5,886 name rows — the refresh's
+   * gap-filling — while the 1.76 million rows sat in the same bucket, unlisted.
+   * The claim that the work was recoverable was made and was false, and only
+   * running the recovery found it.
+   *
+   * Merged rather than replaced: the refresh owns its own keys and rewrites this
+   * file after every run, so dropping its entries would break the loop the other
+   * way.
+   */
+  const existing = spawnSync("bun", ["x", "wrangler", "r2", "object", "get", `${BUCKET}/labels-index.json`, "--remote", "--pipe"], {
+    cwd: ROOT, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+  })
+  let keys: string[] = []
+  if (existing.status === 0 && existing.stdout) {
+    try {
+      keys = (JSON.parse(existing.stdout) as { keys?: string[] }).keys ?? []
+    } catch {
+      // A corrupt index is better replaced than merged into.
+    }
+  }
+  const merged = [...new Set([...keys, ...work.map((w) => w.key)])].sort()
+  const indexPath = join(OUT, "labels-index.json")
+  writeFileSync(indexPath, JSON.stringify({ at: new Date().toISOString(), keys: merged }))
+  const wrote = spawnSync(
+    "bun",
+    ["x", "wrangler", "r2", "object", "put", `${BUCKET}/labels-index.json`, `--file=${indexPath}`, "--remote", "--content-type=application/json"],
+    { cwd: ROOT, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] },
+  )
+  if (wrote.status !== 0) {
+    console.error(wrote.stdout ?? "", wrote.stderr ?? "")
+    throw new Error("uploading labels-index.json failed — the pushed files would be unreachable")
+  }
+
   console.log(`\n  ${pushed} uploaded, ${skipped} already present`)
-  console.log(`  \`places pull\` reads the same prefix, so a fresh clone can now rebuild without this laptop.`)
+  console.log(`  index now lists ${merged.length} keys (${keys.length} were already there)`)
+  console.log(`  \`places pull\` reads that index, so a fresh clone can rebuild without this laptop.`)
 }

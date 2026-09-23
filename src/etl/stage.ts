@@ -38,7 +38,7 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloud
 import { entriesFromUrl, openEntry, type ZipEntry } from "./zip.ts"
 import { lines, parseAlternateName, parseCityRow, type RawName } from "./geonames.ts"
 import { PARTITIONS, partitionOf, namesKey } from "./partition.ts"
-import { countryPlaces, parseSubdivisionRow, osmSubdivision, parseAdmin1Row } from "./tiers.ts"
+import { countryPlaces, parseSubdivisionRow, osmSubdivision, parseAdmin1Row, admin1Index } from "./tiers.ts"
 
 interface Env {
   ARCHIVE: R2Bucket
@@ -128,13 +128,31 @@ export class StageSources extends WorkflowEntrypoint<Env, Params> {
         // GeoNames id → subdivision id, for the alternate-names pass.
         const admin1 = await fetch("https://download.geonames.org/export/dump/admin1CodesASCII.txt")
         const byGeonameId: Record<string, string> = {}
+        /** The same file's raw rows, which carry the names the city join needs. */
+        const admin1Rows: string[][] = []
         if (admin1.ok) {
           for await (const line of lines(admin1.body!)) {
+            admin1Rows.push(line.split("\t"))
             const row = parseAdmin1Row(line)
             if (row) byGeonameId[row.geonameId] = row.id
           }
         }
         await this.env.ARCHIVE.put("stage/subdivision-geonames.json", JSON.stringify(byGeonameId))
+
+        /**
+         * GeoNames' admin1 code → our subdivision id, written down for the city step.
+         *
+         * The CLI built this and the Workflow did not, so `parseCityRow` was called
+         * with no index here and every city staged on Cloudflare was parented to
+         * `subdivision:AU-02` — a row that does not exist. The whole point of moving
+         * the ETL off a laptop is that both paths produce the same database, and
+         * this one silently produced the broken one.
+         *
+         * Persisted rather than recomputed because the city step is a separate
+         * Workflow step in a separate isolate, and refetching dr5hn there would be
+         * a second chance to disagree with this one.
+         */
+        await this.env.ARCHIVE.put("stage/admin1-index.json", JSON.stringify(admin1Index(rows, admin1Rows)))
 
         /**
          * Overpass, for the languages dr5hn does not carry.
@@ -197,10 +215,22 @@ export class StageSources extends WorkflowEntrypoint<Env, Params> {
       const entry = entries.find((e) => e.name === `${inventory}.txt`)
       if (!entry) throw new Error(`${inventory}.zip has no ${inventory}.txt`)
 
+      /**
+       * The index the subdivision step wrote. Required, not optional.
+       *
+       * `parseCityRow` without it parents every city to `subdivision:<CC>-<admin1>`
+       * — GeoNames' code, not ours — and two thirds of them point at nothing. That
+       * is exactly what this Workflow was producing, so an absent index is a failed
+       * step rather than a quietly worse database.
+       */
+      const indexed = await this.env.ARCHIVE.get("stage/admin1-index.json")
+      if (!indexed) throw new Error("stage/admin1-index.json is missing — the subdivision step must run first")
+      const admin1 = (await indexed.json()) as Record<string, string>
+
       const out: string[] = []
       const ids: string[] = []
       for await (const line of lines(await openEntry(url, entry))) {
-        const place = parseCityRow(line)
+        const place = parseCityRow(line, admin1)
         if (!place) continue
         ids.push(place.id.slice("city:".length))
         out.push(JSON.stringify(place))

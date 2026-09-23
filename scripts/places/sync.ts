@@ -35,7 +35,7 @@
  * — but it should be a decision rather than something noticed a week later.
  */
 
-import { spawnSync } from "node:child_process"
+import { spawnSync, execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join, resolve as resolvePath } from "node:path"
 
@@ -127,8 +127,10 @@ export async function sync(argv: string[]): Promise<void> {
    * formality.
    */
   run("applying locally", wrangler("d1", "execute", "places", "--local", "--file=.build/load.sql"))
+  integrity("local")
   if (!skipRemote) {
     run("applying to the deployed database", wrangler("d1", "execute", "places", "--remote", "--file=.build/load.sql", "-y"))
+    integrity("remote")
   }
 
   /**
@@ -254,4 +256,44 @@ export async function sync(argv: string[]): Promise<void> {
   })
 
   console.log("\n  Synced, deployed and verified.")
+}
+
+/**
+ * Ask the database whether the tree it now holds is a tree.
+ *
+ * Between them, three separate defects put 46,531 cities on a parent that does
+ * not exist, and every one of them survived a sync that reported success. What
+ * they had in common is that nothing ever asked the database a question whose
+ * answer was not a count.
+ *
+ * `place.parent_id` is a foreign key now, so a load that would create a dangling
+ * reference fails outright — but only for rows the load actually writes. A row
+ * left over from an older, laxer schema is still there and still served, so this
+ * asks about the whole table, on both databases, after every apply.
+ *
+ * Cheap: one indexed anti-join over 75,261 rows. Loud: a non-zero answer stops
+ * the sync before it publishes and before it deploys, because a broken cascade
+ * that reaches `data/` becomes the baseline the *next* diff compares against, and
+ * then the wrongness looks like the status quo.
+ */
+function integrity(where: "local" | "remote"): void {
+  const sql =
+    "SELECT COUNT(*) AS dangling FROM place c " +
+    "WHERE c.parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM place p WHERE p.id = c.parent_id)"
+  const out = execFileSync(
+    "bun",
+    ["x", "wrangler", "d1", "execute", "places", `--${where}`, "--json", "--command", sql],
+    { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  )
+  // wrangler prefixes the JSON with its own banner lines; take the array.
+  const parsed = JSON.parse(out.slice(out.indexOf("["))) as { results: { dangling: number }[] }[]
+  const dangling = Number(parsed[0]?.results?.[0]?.dangling ?? -1)
+  if (dangling === 0) {
+    console.log(`  ${where}: every parent resolves`)
+    return
+  }
+  throw new Error(
+    `${where} database has ${dangling.toLocaleString()} places whose parent does not exist. ` +
+      "Selecting a region will return nothing for those. See src/etl/tiers.ts:admin1Index.",
+  )
 }

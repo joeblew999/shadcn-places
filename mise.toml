@@ -2,13 +2,45 @@
 # rather than about a machine. Same versions as the repository this grew out of,
 # because a contributor moving between the two should not be switching runtimes.
 [tools]
-bun  = "1.4.0"
+bun  = "1.4.2"
 # tsc runs on node even though everything else runs on bun. Without this pinned,
 # `bun run typecheck` fails with "No version is set for shim: node" on a machine
 # that has mise but no global default — which is most of them.
-node = "26.8.1"
+node = "26.10.0"
 # Reads the Cloudflare API token out of the OS keychain. Only the D1 bulk import
 # needs it — everything else authenticates through `wrangler login` — so it is not
 # a `setup` dependency, but pinning it here keeps the tool in the project rather
 # than assuming a machine-wide install. Same version as the sibling repository.
-fnox = "1.35.0"
+fnox = "1.35.3"
+
+[tasks."skills:sync"]
+description = "Vendor oRPC v2 agent skills into .agents/skills (keep in lockstep with @orpc/* pins)"
+dir = "{{ config_root }}"
+# Canonical home is .agents/skills/<name>/SKILL.md, following upstream: real
+# directories live there and .claude/skills/<name> symlinks to them
+# (../../.agents/skills/<name>), so every agent client reads the same files.
+# Source is the canonical skills/ directory upstream; .claude/skills upstream
+# holds only symlinks for their own docs tooling, not the oRPC skills. Tarball
+# over git so the task needs only curl + tar, and re-running it picks up
+# upstream renames/deletions because each skill directory is replaced wholesale.
+# Skills track oRPC v2 (beta dist-tag), so the vendored skills and the @orpc/*
+# pins in package.json and example/package.json must move together: syncing
+# skills from main without bumping the packages (or vice versa) mixes guidance
+# for one beta with code from another. After changing ORPC_REF, bump the pins
+# to the contemporary beta and run `bun install`; `npm view @orpc/server dist-tags`
+# shows which beta is current.
+run = """set -eu
+REF="${ORPC_REF:-main}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+curl -sSL "https://codeload.github.com/middleapi/orpc/tar.gz/refs/heads/$REF" -o "$TMP/orpc.tgz"
+tar -xzf "$TMP/orpc.tgz" -C "$TMP"
+mkdir -p .agents/skills .claude/skills
+for s in orpc orpc-contract orpc-migrate orpc-openapi; do
+  rm -rf ".agents/skills/$s" ".claude/skills/$s"
+  cp -R "$TMP/orpc-main/skills/$s" ".agents/skills/$s"
+  ln -s "../../.agents/skills/$s" ".claude/skills/$s"
+done
+ls .agents/skills
+echo "pinned @orpc versions (must match the beta the skills were synced from):"
+grep -h '"@orpc/' package.json example/package.json | sort -u"""

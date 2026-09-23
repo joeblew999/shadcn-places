@@ -284,7 +284,7 @@ export const contract = {
            * the world and **54% of India**; Thai cities are 17% of the world and
            * 89% of Thailand. Both figures are true and they mean opposite things,
            * and quoting the wrong one has misled somebody five times — four of
-           * them recorded in `docs/`, and the fifth by me telling the Product
+           * them recorded in `.plans/`, and the fifth by me telling the Product
            * Owner that 17% decided whether this service was adoptable.
            *
            * Optional, because "how good is your Hindi" and "how good is your

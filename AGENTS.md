@@ -2,12 +2,24 @@
 
 Short on purpose. What must hold is checked under `tests/repo/`, not remembered.
 
+
+# Conventions
+
+- **One CLI, dispatching.** `scripts/places.ts`. Not a script per verb.
+- **Comments say why, not what.** A comment restating the code is noise; a comment
+  recording the measurement or the failure that produced the code is the reason
+  the next person does not undo it.
+- **Plans go in `.plans/`,** with the index kept current. What is not written down is invisible to whoever comes next.
+
+
 ## What this is
 
 A place database and an API, independent of any application. Countries,
 subdivisions and cities, in **every language the sources carry** — not in a
 language list configured somewhere, because there is no language list. A caller
 passes `locale` at request time.
+
+
 
 If you find yourself adding a list of supported languages, stop: that is the thing
 this service exists not to have.
@@ -57,12 +69,3 @@ would adopt it. `tests/repo/licences.test.ts` holds that apart.
 The derived rows must be published, not just the ETL. Publishing the code while
 keeping the database private would look like compliance from outside and not be
 it.
-
-## Conventions
-
-- **One CLI, dispatching.** `scripts/places.ts`. Not a script per verb.
-- **Comments say why, not what.** A comment restating the code is noise; a comment
-  recording the measurement or the failure that produced the code is the reason
-  the next person does not undo it.
-- **Plans go in `docs/`,** with the index kept current. What is not written down is
-  invisible to whoever comes next.

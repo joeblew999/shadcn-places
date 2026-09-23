@@ -1,6 +1,6 @@
 # Project work — start here
 
-`docs/` holds the working record: the plans, the reasoning, and what has gone
+`.plans/` holds the working record: the plans, the reasoning, and what has gone
 wrong. The README is for somebody deciding whether to use this; everything about
 *how it is built* is here.
 
@@ -12,7 +12,7 @@ real place traced end to end. Everything else in this folder is a dated record o
 
 ## Where things stand
 
-Every plan in this repository is resolved except one. `docs/` holds what is left;
+Every plan in this repository is resolved except one. `.plans/` holds what is left;
 `done/` holds the rest, each with its boxes ticked and the proof beside them.
 
 | | |
@@ -24,7 +24,7 @@ Every plan in this repository is resolved except one. `docs/` holds what is left
 ## Working rules
 
 - Start from the owning document below. Record status and evidence there.
-- **Finished work moves to [`done/`](done/).** A document stays in `docs/` while
+- **Finished work moves to [`done/`](done/).** A document stays in `.plans/` while
   it still has an open item in it. When the last one closes, move the file — the
   top level is then a list of what is actually left rather than a list of
   everything that ever happened.

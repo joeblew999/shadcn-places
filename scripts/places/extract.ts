@@ -25,8 +25,8 @@ import { NOT_LANGUAGES, isLanguageTag, type Kind } from "../lib/sources.ts"
  * region codes are countries" or "which locales CLDR carries" would be two
  * databases. Same rule as `src/etl/geonames.ts` for cities.
  */
-import { countryPlaces, parseSubdivisionRow, osmSubdivision, parseAdmin1Row } from "../../src/etl/tiers.ts"
-import { parseAlternateName } from "../../src/etl/geonames.ts"
+import { countryPlaces, parseSubdivisionRow, osmSubdivision, parseAdmin1Row, admin1Index } from "../../src/etl/tiers.ts"
+import { parseAlternateName, parseCityRow } from "../../src/etl/geonames.ts"
 
 const STAGE = process.env.PLACES_STAGE ?? ".stage"
 const OUT = process.env.PLACES_OUT ?? ".build"
@@ -209,9 +209,31 @@ async function* cities(files: Record<string, { file: string }>): AsyncGenerator<
     }
   }
 
+  /**
+   * The admin1 index, read before the inventory because every row needs it.
+   *
+   * Without it a city's parent is `subdivision:AU-02`, which does not exist —
+   * ours are keyed `AU-NSW`. Two thirds of the world's cities pointed at a
+   * subdivision that was not there.
+   */
+  const drFile = files["dr5hn"]?.file
+  /**
+   * GeoNames' own names for its admin1 codes, which is what the join runs on.
+   *
+   * Without this file the index falls back to matching codes, and codes from two
+   * registries collide: `FR.11` is Île-de-France to GeoNames and Aude to ISO, so
+   * Paris was filed under Aude with every constraint satisfied.
+   */
+  const admin1Names: string[][] = []
+  const admin1File = files["geonames-admin1"]?.file
+  if (admin1File) for await (const r of tsv(admin1File)) admin1Names.push(r)
+  const admin1 = drFile
+    ? admin1Index(JSON.parse(readFileSync(drFile, "utf8")) as Record<string, unknown>[], admin1Names)
+    : undefined
+
   const inventory = existsSync(join(dir, "cities5000.txt")) ? "cities5000.txt" : "cities15000.txt"
   for await (const r of tsv(join(dir, inventory))) {
-    const [id, name, ascii, , lat, lon, , , country, , admin1, , , , population] = r
+    const [id, name, ascii, , lat, lon, , , country, , , , , , population] = r
     if (!id || !name) continue
     const names = byId.get(id) ?? []
     // The romanised form is always available and always last-resort. Recorded as
@@ -222,7 +244,7 @@ async function* cities(files: Record<string, { file: string }>): AsyncGenerator<
       type: "city",
       pivot: ascii || name,
       country,
-      parent: admin1 ? `subdivision:${country}-${admin1}` : `country:${country}`,
+      parent: parseCityRow(r.join("\t"), admin1)?.parent ?? `country:${country}`,
       lat: Number(lat) || undefined,
       lon: Number(lon) || undefined,
       population: Number(population) || undefined,
