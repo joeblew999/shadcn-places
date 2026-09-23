@@ -14,25 +14,16 @@ node = "26.10.0"
 fnox = "1.35.3"
 
 [tasks."deps:upgrade"]
-description = "Upgrade all packages to latest in root and example; @orpc/* follow the beta tag, then re-sync skills"
+description = "Upgrade all packages to latest in root and example, then verify"
 dir = "{{ config_root }}"
-# `bun update --latest` follows the `latest` dist-tag, which for oRPC is still
-# v1 — so a bare upgrade would drag the beta.39 pins backwards. The task upgrades
-# everything, then re-pins every @orpc/* specifier to the current beta and
-# re-syncs the vendored skills, because skills and packages must move together.
-# Override the beta with ORPC_BETA=2.0.0-beta.XX when the newest beta is broken.
+# Generic: upgrades every dependency in both lockfiles, then proves the tree
+# still compiles and passes. Anything needing a non-latest line (a beta tag,
+# a pinned range) is that step's own task to re-assert afterwards — this one
+# only moves versions forward and checks the result.
 run = """set -eu
 bun update --latest
 (cd example && bun update --latest)
-BETA="${ORPC_BETA:-$(npm view @orpc/server dist-tags.beta)}"
-echo "re-pinning @orpc/* to beta $BETA"
-ROOT_ORPC=$(BETA="$BETA" node -p "Object.keys(require('./package.json').devDependencies||{}).filter(k=>k.startsWith('@orpc/')).map(k=>k+'@'+process.env.BETA).join(' ')")
-if [ -n "$ROOT_ORPC" ]; then bun add -d $ROOT_ORPC; fi
-EX_ORPC=$(BETA="$BETA" node -p "Object.keys({...require('./example/package.json').dependencies,...require('./example/package.json').devDependencies}).filter(k=>k.startsWith('@orpc/')).map(k=>k+'@'+process.env.BETA).join(' ')")
-if [ -n "$EX_ORPC" ]; then (cd example && bun add $EX_ORPC); fi
-BETA="$BETA" node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const B=process.env.BETA;for(const k of Object.keys(p.peerDependencies||{})){if(k.startsWith('@orpc/'))p.peerDependencies[k]='>='+B;}fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
 bun install
-mise run skills:sync
 bun run check
 (cd example && bun run check)"""
 
