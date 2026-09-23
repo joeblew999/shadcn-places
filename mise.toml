@@ -13,21 +13,26 @@ node = "26.10.0"
 # than assuming a machine-wide install. Same version as the sibling repository.
 fnox = "1.35.3"
 
-[tasks."deps:upgrade"]
+[tasks."packages:upgrade"]
 description = "Upgrade all packages to latest in root and example, then verify"
 dir = "{{ config_root }}"
 # Generic: upgrades every dependency in both lockfiles, then proves the tree
 # still compiles and passes. Anything needing a non-latest line (a beta tag,
 # a pinned range) is that step's own task to re-assert afterwards — this one
 # only moves versions forward and checks the result.
+# `example/` gets a clean reinstall because an in-place update leaves stale
+# nested copies (a 5.102.8 query-core survived beside 5.103.2 and broke tsc
+# with duplicate QueryClient types) that `bun install` alone does not prune.
 run = """set -eu
 bun update --latest
 (cd example && bun update --latest)
 bun install
+rm -rf example/node_modules
+(cd example && bun install)
 bun run check
 (cd example && bun run check)"""
 
-[tasks."skills:sync"]
+[tasks."skills:upgrade"]
 description = "Vendor oRPC v2 agent skills into .agents/skills (keep in lockstep with @orpc/* pins)"
 dir = "{{ config_root }}"
 # Canonical home is .agents/skills/<name>/SKILL.md, following upstream: real
