@@ -41,6 +41,9 @@ database_id = "da9ec12f-c128-45c9-9fbd-cf3a534f85ca"
 # and the first one that did was the foreign key on `place.parent_id`, without
 # which 46,531 cities pointed at subdivisions that do not exist.
 migrations_dir = "migrations"
+# Drizzle v1 lays each migration out as <timestamp>_<name>/migration.sql rather
+# than a flat <nnnn>_<name>.sql, so wrangler needs the glob to find them.
+migrations_pattern = "migrations/*/migration.sql"
 
 # The names refresh, weekly.
 #
