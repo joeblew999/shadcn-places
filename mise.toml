@@ -2,16 +2,16 @@
 # rather than about a machine. Same versions as the repository this grew out of,
 # because a contributor moving between the two should not be switching runtimes.
 [tools]
-bun  = "1.4.2"
+bun  = "latest"
 # tsc runs on node even though everything else runs on bun. Without this pinned,
 # `bun run typecheck` fails with "No version is set for shim: node" on a machine
 # that has mise but no global default — which is most of them.
-node = "26.10.0"
+node = "latest"
 # Reads the Cloudflare API token out of the OS keychain. Only the D1 bulk import
 # needs it — everything else authenticates through `wrangler login` — so it is not
 # a `setup` dependency, but pinning it here keeps the tool in the project rather
 # than assuming a machine-wide install. Same version as the sibling repository.
-fnox = "1.35.3"
+"fnox" = "latest"
 
 [tasks."packages:upgrade"]
 description = "Upgrade all packages to latest in root and example, then verify"
