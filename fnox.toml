@@ -1,20 +1,15 @@
-# Secrets this repo consumes. Names only — no values.
-#
-# fnox merges this with the global config at ~/.config/fnox/config.toml, so
-# declaring a secret here does not shadow or replace anything global; it states
-# what *this* project needs. The values live in the OS keychain and are written
-# once per machine:
-#
-#   mise exec -- fnox set --global -p keychain <NAME>
-#
-# Check what is present without printing anything:
-#
-#   mise exec -- fnox check --all
-#
-# The provider is repeated from the global config on purpose. Resolution does
-# inherit it, so this block is redundant on a machine that has already run
-# `fnox init` — but without it the file silently depends on a config outside the
-# repo, and the failure on a fresh machine would point at the wrong place.
+# ── NodeWarden: written by `mise run vault:standardize` (nodewarden repo) ──
+# shadcn-places's secrets live in NodeWarden, the joeblew999 vault; only their names are here.
+#   provider "shared"  = folder "Shared"  (secrets several projects use)
+# Add or change a value: mise run vault:set NAME   (in the nodewarden repo)
+# Commands that need them get them through fnox: fnox exec -- <command>
+# ──────────────────────────────────────────────────────────────────────────
+
+[providers.shared]
+# Secrets several projects use: the "Shared" folder in NodeWarden.
+type    = "bitwarden"
+profile = "NodeWarden"
+folder  = "Shared"
 
 [secrets]
 
