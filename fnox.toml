@@ -15,9 +15,6 @@
 # inherit it, so this block is redundant on a machine that has already run
 # `fnox init` — but without it the file silently depends on a config outside the
 # repo, and the failure on a fresh machine would point at the wrong place.
-[providers.keychain]
-type    = "keychain"
-service = "fnox"
 
 [secrets]
 
@@ -31,10 +28,10 @@ service = "fnox"
 # `if_missing = "ignore"`: the import is one route into D1 and `wrangler d1
 # execute` is the other. A machine that only ever uses the CLI path is correctly
 # configured without this and should not be warned about it.
-CLOUDFLARE_API_TOKEN = { provider = "keychain", value = "CLOUDFLARE_API_TOKEN", if_missing = "ignore", description = "D1:Edit token — used by the D1 bulk import only" }
+CLOUDFLARE_API_TOKEN = { provider = "shared", value = "CLOUDFLARE_API_TOKEN", if_missing = "ignore", description = "D1:Edit token — used by the D1 bulk import only" }
 
 # Which account the import addresses. Not secret in any meaningful sense — it is
 # in every wrangler output — but it lives beside the token because the two are
 # useless apart, and hardcoding an account id into a public repository is the
 # kind of thing that is fine until somebody forks it.
-CLOUDFLARE_ACCOUNT_ID = { provider = "keychain", value = "CLOUDFLARE_ACCOUNT_ID", if_missing = "ignore", description = "account the D1 import addresses" }
+CLOUDFLARE_ACCOUNT_ID = { provider = "shared", value = "CLOUDFLARE_ACCOUNT_ID", if_missing = "ignore", description = "account the D1 import addresses" }
