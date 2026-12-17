@@ -559,7 +559,7 @@ SELECT n.locale, p.type, COUNT(*),
         if (!CLOUDFLARE_API_TOKEN || !CLOUDFLARE_ACCOUNT_ID || !D1_DATABASE_ID) {
           throw new Error(
             "the D1 import needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and D1_DATABASE_ID. " +
-              "Set them with `wrangler secret put`, or run with { mergeOnly: true }.",
+              "Set them with `bun run places secrets`, or run with { mergeOnly: true }.",
           )
         }
         const object = await this.env.ARCHIVE.get(key.sql)

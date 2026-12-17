@@ -13,7 +13,8 @@ folder  = "Shared"
 
 [secrets]
 
-# Read by `places load --import` and by the LoadDatabase Workflow's deploy step.
+# Read by the BuildDatabase Workflow's "import into D1" step (src/etl/build.ts),
+# as Worker secrets: `bun run places secrets` sets them from here.
 #
 # D1's bulk import is a four-step HTTP protocol — init, PUT, ingest, poll — and
 # it needs a token with D1:Edit. `wrangler d1 execute --file` uses your OAuth

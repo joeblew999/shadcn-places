@@ -130,6 +130,7 @@ next rebuild would have destroyed 3,025 names the schedule had found.
 | A source released a new version | `places stage` → `places extract` → `places sync` |
 | Something looks wrong | `places matrix`, `places report <locale>`, `places history <what>` |
 | Just looking | `places sync --dry-run` — stops after the diff |
+| The deployed import has no token, or a new one | `places secrets` — sets the Worker's D1 import secrets from NodeWarden |
 
 ## Why a laptop is in this at all — and why that is changing
 
@@ -147,7 +148,9 @@ GeoNames archive inside `wrangler dev`.
 > cannot do it at all — the import path is CLI-only."
 
 Wrangler itself calls `POST /d1/database/{id}/import` — `init-upload` →
-`upload_url` → `ingest` → poll. Plain HTTP.
+`upload_url` → `ingest` → poll. Plain HTTP. In the Worker it needs a D1:Edit
+token, the account and the database id as Worker secrets; `places secrets` sets
+all three, the first two from NodeWarden through fnox, so none is pasted.
 
 Those two claims are why a laptop is a required participant, and why `data/` goes
 into git rather than to a URL. Both are being removed. What is genuinely hard is

@@ -42,6 +42,10 @@ const OPS: Record<string, { help: string; run: (argv: string[]) => Promise<void>
     help: "publish [--dry-run]          push the database to R2 and write data/manifest.json",
     run: async (argv) => (await import("./places/publish.ts")).publish(argv),
   },
+  secrets: {
+    help: "secrets [--dry-run]           set the D1 import's Worker secrets from NodeWarden, through fnox",
+    run: async (argv) => (await import("./places/secrets.ts")).secrets(argv),
+  },
   registry: {
     help: "registry                      build the served registry items, with the source inside them",
     run: async (argv) => (await import("./places/registry.ts")).registry(argv),
